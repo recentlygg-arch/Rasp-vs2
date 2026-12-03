@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP=$(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*' | head -1)
+          if [ -n "$ZIP" ]; then
+            echo "Распаковываю: $ZIP"
+            mkdir -p _unzipped
+            unzip -q -o "$ZIP" -d _unzipped
+            SETTINGS=$(find _unzipped -name 'settings.gradle.kts' | head -1)
+          else
+            echo "ZIP не найден, использую корень репозитория"
+            SETTINGS=$(find . -maxdepth 2 -name 'settings.gradle.kts' | head -1)
+          fi
+          [ -n "$SETTINGS" ] || { echo "settings.gradle.kts не найден"; exit 1; }
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp "$PROJECT_DIR"/app/build/outputs/apk/debug/*.apk out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schedule-cwexo
+          path: out/*.apk
